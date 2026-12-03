@@ -24,7 +24,19 @@
 - Trafficity 使用 Electron
 - 首次使用前请**保存并完全退出正在运行的 Trafficity**
 
-## 快速开始
+## 图形化启动器
+
+双击 `optraffic-gui.cmd`，或执行：
+
+```powershell
+npm run gui
+```
+
+![optraffic GUI](docs/optraffic-gui.png)
+
+界面支持游戏路径浏览、预设切换、帧率/步长调整、后台冻结、低细节、自动降速、状态刷新、禁用与完整恢复。启动器不会关闭或重启正在运行的游戏。
+
+## 命令行快速开始
 
 在本目录执行：
 

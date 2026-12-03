@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node ./src/cli.js launch",
     "status": "node ./src/cli.js status",
-    "test": "node --test"
+    "test": "node --test",
+    "gui": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./gui/launcher.ps1"
   },
   "engines": {
     "node": ">=22"
