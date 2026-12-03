@@ -337,7 +337,7 @@ $script:logBox.DetectUrls = $false
 $rightCard.Controls.Add($script:logBox)
 
 $footer = New-Object System.Windows.Forms.Label
-$footer.Text = 'optraffic 0.4.0  ·  CDP runtime injection  ·  no app.asar modification'
+$footer.Text = 'optraffic 0.5.0  ·  CDP runtime injection  ·  no app.asar modification'
 $footer.ForeColor = $muted
 $footer.Font = $fontSmall
 $footer.AutoSize = $false

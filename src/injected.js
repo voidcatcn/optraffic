@@ -382,7 +382,7 @@
   const status = () => {
     refreshUiState();
     return {
-    version: "0.4.0",
+    version: "0.5.0",
     fps: Number(currentFps.toFixed(1)),
     frameGapMs: Number(currentFrameGapMs.toFixed(2)),
     mspt: Number(currentMspt.toFixed(2)),
@@ -631,7 +631,7 @@
   }, 2000);
 
   window.__optraffic = {
-    version: "0.4.0",
+    version: "0.5.0",
     status,
     metrics,
     setConfig: applyConfig,
