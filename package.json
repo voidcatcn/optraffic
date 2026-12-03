@@ -1,0 +1,19 @@
+{
+  "name": "optraffic",
+  "version": "0.1.1",
+  "description": "Runtime performance injector for Trafficity",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "optraffic": "./src/cli.js"
+  },
+  "scripts": {
+    "start": "node ./src/cli.js launch",
+    "status": "node ./src/cli.js status",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MPL-2.0"
+}

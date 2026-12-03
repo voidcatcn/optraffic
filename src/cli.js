@@ -1,0 +1,282 @@
+#!/usr/bin/env node
+import { CdpClient, getTargets, waitForGameTarget } from "./cdp.js";
+import {
+  findTrafficityExecutable,
+  isDevToolsPortAvailable,
+  isTrafficityRunning,
+  launchTrafficity,
+  waitForDevToolsPort,
+} from "./game.js";
+import {
+  applyConfig,
+  applyPreset,
+  clearResolutionOverride,
+  disableInjection,
+  injectBeforeDocument,
+  readStatus,
+} from "./injector.js";
+
+const PRESETS = {
+  quality: { fpsCap: 120, adaptive: false, pauseSkip: true, carFrameStride: 1, resolutionOne: false },
+  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, carFrameStride: 1, resolutionOne: false },
+  performance: { fpsCap: 45, adaptive: true, pauseSkip: true, carFrameStride: 2, resolutionOne: true },
+};
+
+function parseArgs(argv) {
+  const options = {
+    port: 9223,
+    preset: "balanced",
+    json: false,
+    reload: false,
+    soft: false,
+    verbose: false,
+  };
+  let command = "launch";
+  if (argv[0] && !argv[0].startsWith("-")) command = argv.shift();
+  if (command === "preset" && argv[0] && !argv[0].startsWith("-")) options.presetName = argv.shift();
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) throw new Error(`Missing value for ${arg}`);
+      i += 1;
+      return argv[i];
+    };
+
+    if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg === "--port") options.port = Number(next());
+    else if (arg === "--exe") options.exe = next();
+    else if (arg === "--preset") options.preset = next();
+    else if (arg === "--fps") options.fps = Number(next());
+    else if (arg === "--stride") options.stride = Number(next());
+    else if (arg === "--adaptive") options.adaptive = true;
+    else if (arg === "--no-adaptive") options.adaptive = false;
+    else if (arg === "--pause-skip") options.pauseSkip = true;
+    else if (arg === "--no-pause-skip") options.pauseSkip = false;
+    else if (arg === "--low-res") options.lowRes = true;
+    else if (arg === "--no-low-res") options.lowRes = false;
+    else if (arg === "--reload") options.reload = true;
+    else if (arg === "--soft") options.soft = true;
+    else if (arg === "--json") options.json = true;
+    else if (arg === "--verbose") options.verbose = true;
+    else if (arg === "--test-url") options.testUrl = next();
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
+    throw new Error(`Invalid --port: ${options.port}`);
+  }
+  if (!PRESETS[options.preset]) throw new Error(`Unknown preset: ${options.preset}`);
+  return { command, options };
+}
+
+function buildConfig(options) {
+  const config = { ...PRESETS[options.preset], preset: options.preset, log: true };
+  if (Number.isFinite(options.fps)) config.fpsCap = options.fps;
+  if (Number.isFinite(options.stride)) config.carFrameStride = options.stride;
+  if (typeof options.adaptive === "boolean") config.adaptive = options.adaptive;
+  if (typeof options.pauseSkip === "boolean") config.pauseSkip = options.pauseSkip;
+  if (typeof options.lowRes === "boolean") config.resolutionOne = options.lowRes;
+  return config;
+}
+
+function printStatus(status, options) {
+  if (options.json) {
+    console.log(JSON.stringify(status, null, 2));
+    return;
+  }
+  const workers = Object.entries(status.workers ?? {}).map(([name, count]) => `${name}:${count}`).join(", ") || "none";
+  console.log(`optraffic ${status.version ?? "?"} | FPS ${status.fps ?? 0} | frame ${status.frameGapMs ?? 0} ms`);
+  console.log(`fpsCap=${status.fpsCap} adaptive=${status.adaptive} stride=${status.carFrameStride} pauseSkip=${status.pauseSkip}`);
+  if (status.loading) console.log("loading=true：加载期间 worker 抽帧已暂时禁用");
+  if (status.effectiveWorkerMode) {
+    console.log(`effectiveWorkerMode pauseSkip=${status.effectiveWorkerMode.pauseSkip} stride=${status.effectiveWorkerMode.carFrameStride}`);
+  }
+  console.log(`workers=${workers} resolutionOne=${status.resolutionOne}`);
+  if (status.tuneEvents?.length) {
+    const latest = status.tuneEvents[status.tuneEvents.length - 1];
+    console.log(`lastTune=${latest.message ?? latest.type}`);
+  }
+}
+
+async function connect(port) {
+  if (!(await isDevToolsPortAvailable(port))) {
+    throw new Error(`DevTools port ${port} is not open. Start the game through optraffic launch.`);
+  }
+  const target = await waitForGameTarget(port, 10_000);
+  const client = await CdpClient.connect(target.webSocketDebuggerUrl);
+  return { client, target };
+}
+
+async function commandLaunch(options) {
+  const config = buildConfig(options);
+  const exe = findTrafficityExecutable(options.exe);
+  if (await isDevToolsPortAvailable(options.port)) {
+    console.log(`已有 DevTools 端口 ${options.port}，直接附加。`);
+  } else if (isTrafficityRunning()) {
+    throw new Error("Trafficity 已经在运行，但没有 DevTools 端口。请先保存并完全退出游戏，再运行 optraffic。");
+  } else {
+    const launched = await launchTrafficity({ exe, port: options.port, testUrl: options.testUrl });
+    console.log(`已启动 Trafficity${launched.pid ? ` (PID ${launched.pid})` : ""}。`);
+  }
+
+  await waitForDevToolsPort(options.port);
+  const { client } = await connect(options.port);
+  try {
+    console.log("正在页面初始化前注入性能补丁...");
+    const status = await injectBeforeDocument(client, config, {
+      reload: true,
+      onConsole: options.verbose ? (line) => console.log(line) : null,
+    });
+    printStatus(status, options);
+    console.log("注入完成。现在可以进入游戏；用 `npm run status` 查看实时状态。");
+  } finally {
+    client.close();
+  }
+}
+
+async function commandAttach(options) {
+  const config = buildConfig(options);
+  const { client } = await connect(options.port);
+  try {
+    const reload = options.reload && !options.soft;
+    if (!reload) {
+      console.log("当前页面热注入：会立即限制 FPS，但已创建的交通 worker 不会重新包装。");
+      console.log("若要对交通 worker 完整生效，请保存并退出到主菜单后使用 `attach --reload`。");
+    }
+    const status = await injectBeforeDocument(client, config, {
+      reload,
+      onConsole: options.verbose ? (line) => console.log(line) : null,
+    });
+    printStatus(status, options);
+  } finally {
+    client.close();
+  }
+}
+
+async function commandStatus(options) {
+  const { client } = await connect(options.port);
+  try {
+    const status = await readStatus(client);
+    if (!status.version) throw new Error("optraffic is not installed in the current page.");
+    printStatus(status, options);
+  } finally {
+    client.close();
+  }
+}
+
+async function commandPreset(options, preset) {
+  if (!PRESETS[preset]) throw new Error(`Unknown preset: ${preset}`);
+  const { client } = await connect(options.port);
+  try {
+    printStatus(await applyPreset(client, preset), options);
+  } finally {
+    client.close();
+  }
+}
+
+async function commandConfig(options) {
+  const live = {};
+  if (Number.isFinite(options.fps)) live.fpsCap = options.fps;
+  if (Number.isFinite(options.stride)) live.carFrameStride = options.stride;
+  if (typeof options.adaptive === "boolean") live.adaptive = options.adaptive;
+  if (typeof options.pauseSkip === "boolean") live.pauseSkip = options.pauseSkip;
+  if (typeof options.lowRes === "boolean") live.resolutionOne = options.lowRes;
+  if (Object.keys(live).length === 0) throw new Error("No live config values supplied.");
+
+  const { client } = await connect(options.port);
+  try {
+    printStatus(await applyConfig(client, live), options);
+  } finally {
+    client.close();
+  }
+}
+
+async function commandDisable(options) {
+  const { client } = await connect(options.port);
+  try {
+    printStatus(await disableInjection(client), options);
+  } finally {
+    client.close();
+  }
+}
+
+async function commandRestore(options) {
+  const { client } = await connect(options.port);
+  try {
+    await clearResolutionOverride(client);
+    printStatus(await disableInjection(client), options);
+    console.log("已清除低分辨率标记。重启游戏后恢复原版渲染与未注入状态。");
+  } finally {
+    client.close();
+  }
+}
+
+async function commandDoctor(options) {
+  const exe = findTrafficityExecutable(options.exe);
+  const portOpen = await isDevToolsPortAvailable(options.port);
+  let targets = [];
+  if (portOpen) {
+    try {
+      targets = await getTargets(options.port);
+    } catch {}
+  }
+  const report = {
+    exe,
+    running: isTrafficityRunning(),
+    port: options.port,
+    portOpen,
+    targets: targets.map((target) => ({ type: target.type, title: target.title, url: target.url })),
+  };
+  console.log(JSON.stringify(report, null, 2));
+}
+
+function printHelp() {
+  console.log(`optraffic - Trafficity 运行时性能注入器
+
+用法:
+  node src/cli.js launch [选项]
+  node src/cli.js attach [--reload] [选项]
+  node src/cli.js status [--json]
+  node src/cli.js preset <quality|balanced|performance>
+  node src/cli.js config [--fps 60] [--stride 1] [--adaptive|--no-adaptive]
+  node src/cli.js disable
+  node src/cli.js restore
+  node src/cli.js doctor
+
+选项:
+  --port <n>        DevTools 端口，默认 9223
+  --exe <path>      Trafficity.exe 路径
+  --preset <name>   quality / balanced / performance
+  --fps <n>         页面与模拟帧率上限
+  --stride <n>      交通 worker 帧步长，1 为不抽帧
+  --low-res         启用游戏内置低分辨率渲染开关
+  --verbose         输出游戏页面中的 optraffic 日志
+`);
+}
+
+async function main() {
+  const { command, options } = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    printHelp();
+    return;
+  }
+
+  if (command === "launch") await commandLaunch(options);
+  else if (command === "attach") await commandAttach(options);
+  else if (command === "status") await commandStatus(options);
+  else if (command === "preset") {
+    const preset = options.presetName;
+    if (!preset) throw new Error("preset command requires quality|balanced|performance");
+    await commandPreset(options, preset);
+  } else if (command === "config") await commandConfig(options);
+  else if (command === "disable") await commandDisable(options);
+  else if (command === "restore") await commandRestore(options);
+  else if (command === "doctor") await commandDoctor(options);
+  else throw new Error(`Unknown command: ${command}`);
+}
+
+main().catch((error) => {
+  console.error(`[optraffic] ${error.message}`);
+  process.exitCode = 1;
+});

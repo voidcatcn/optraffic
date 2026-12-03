@@ -1,0 +1,139 @@
+# optraffic
+
+`optraffic` 是 Trafficity 的运行时性能注入器。它通过 Electron/Chromium DevTools Protocol 在页面脚本执行前注入，不修改 `app.asar`、Steam 文件或存档。
+
+> 当前目标是缓解大型城市中的 CPU 模拟瓶颈，而不是作弊或修改游戏数据。
+
+## 已实现的优化
+
+- **高刷限帧**：默认为 60 FPS，避免 120 Hz / 144 Hz 屏幕把渲染和模拟频率一起推高。
+- **暂停跳过**：交通 worker 读取共享暂停状态，暂停时直接返回 `done`，不再先跑一遍路线修复。
+- **加载期保护**：存档加载和 worker 创建后的 2 秒内强制不抽帧，避免吞掉一次性初始化消息。
+- **自适应交通抽帧**：帧率低于阈值时，将 3 个交通 worker 同步降为隔帧处理；恢复后自动升回。
+- **低分辨率开关**：可启用游戏内置的 `framePerfResolutionOne`，降低 Pixi canvas 像素量。
+- **现场调节**：运行期间可切换 `quality`、`balanced`、`performance` 预设。
+- **回滚**：`disable` 恢复 RAF/Worker；`restore` 清除低分辨率标记。游戏重启后不会保留注入代码。
+
+## 环境要求
+
+- Windows
+- Node.js 22+
+- Trafficity 使用 Electron
+- 首次使用前请**保存并完全退出正在运行的 Trafficity**
+
+## 快速开始
+
+在本目录执行：
+
+```powershell
+npm start
+```
+
+流程：
+
+1. 确认 Trafficity 已退出，然后以 `--remote-debugging-port=9223` 启动 Trafficity。
+   `optraffic` 不会关闭正在运行的游戏；如果检测到游戏已运行但没有调试端口，会直接报错并让主人自行保存退出。
+2. 等待 DevTools 页面出现。
+3. 在页面初始化前注入 `src/injected.js`。
+4. 自动重载一次页面到主菜单。
+5. 进入游戏后开始生效。
+
+默认使用 `balanced` 预设：
+
+```text
+fpsCap=60
+adaptive=true
+pauseSkip=true
+carFrameStride=1
+resolutionOne=false
+```
+
+## 预设
+
+```powershell
+node .\src\cli.js preset performance
+node .\src\cli.js preset balanced
+node .\src\cli.js preset quality
+```
+
+- `performance`：45 FPS、交通 worker 初始步长 2、低分辨率标记。
+- `balanced`：60 FPS、自适应 worker 步长。
+- `quality`：120 FPS、关闭自适应、不额外降分辨率。
+
+## 启动时指定参数
+
+```powershell
+# 60 FPS，开启自适应
+node .\src\cli.js launch --fps 60 --adaptive
+
+# 固定隔帧处理交通 worker
+node .\src\cli.js launch --fps 60 --stride 2 --no-adaptive
+
+# 性能预设，低分辨率
+node .\src\cli.js launch --preset performance
+
+# 自定义游戏路径和端口
+node .\src\cli.js launch --exe "D:\Games\Trafficity\Trafficity.exe" --port 9223
+```
+
+## 运行中查看和调节
+
+```powershell
+npm run status
+node .\src\cli.js status --json
+node .\src\cli.js config --fps 45 --stride 2
+node .\src\cli.js config --no-adaptive
+```
+
+状态中的 `fps` 是注入器测得的页面交付帧率；`frameGapMs` 是平均帧间隔。`tuneEvents` 会记录自动降载动作。
+
+## 关闭和恢复
+
+```powershell
+node .\src\cli.js disable
+node .\src\cli.js restore
+```
+
+`disable` 对当前页面恢复原生 RAF/Worker，并让已有交通 worker 停止抽帧。`restore` 还会清除低分辨率标记。
+
+完整恢复方式：运行 `restore`，然后重启 Trafficity。
+
+## 已运行游戏的快速热注入
+
+如果游戏已手动以远程调试端口启动：
+
+```powershell
+node .\src\cli.js attach
+```
+
+这种模式会立即限制页面 FPS，但不会重建已经存在的交通 worker。要对 worker 完整生效：
+
+```powershell
+# 会重载页面，只建议在主菜单使用
+node .\src\cli.js attach --reload
+```
+
+## 工作原理
+
+1. 启动器给 Electron 传入 `--remote-debugging-port`。
+2. CDP 连接主页面 target。
+3. `Page.addScriptToEvaluateOnNewDocument` 注册初始化脚本。
+4. 初始化脚本替换 `requestAnimationFrame` 与 `Worker` 构造器。
+5. 交通 worker 被包装后读取暂停/帧计数共享缓冲区，并在需要时直接返回 `done`。
+6. 页面侧定时测量帧率，按需调整交通 worker 的全局帧步长。
+
+## 诊断
+
+```powershell
+node .\src\cli.js doctor
+```
+
+如果提示 `Trafficity 已经在运行，但没有 DevTools 端口`，说明游戏不是由 `optraffic` 启动的。请保存进度并完全退出游戏后重新运行。
+
+## 限制
+
+- 这是运行时性能补丁，不能替代游戏自身把 7 次全量车辆遍历改成事件驱动/脏数据更新。
+- 交通抽帧会牺牲一部分模拟实时性来换取流畅度；`balanced` 默认不主动抽帧。
+- 低分辨率开关需要页面重新加载后才完全生效。
+- 游戏更新后，worker 文件名或内部消息格式可能变化；需要重新验证注入脚本。
+- 旧版本 0.1.0 在存档加载期间也可能抽帧，可能让加载层卡住；0.1.1 已修复。
