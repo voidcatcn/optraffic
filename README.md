@@ -128,7 +128,9 @@ node .\src\cli.js attach --reload
 node .\src\cli.js doctor
 ```
 
-如果提示 `Trafficity 已经在运行，但没有 DevTools 端口`，说明游戏不是由 `optraffic` 启动的。请保存进度并完全退出游戏后重新运行。
+如果提示游戏已在运行，说明 `launch` 为了保护当前会话而拒绝继续。请保存进度并完全退出游戏后重新运行。
+
+`launch` 即使检测到已有调试端口也不会自动重载；需要重载时必须显式执行 `attach --reload`。
 
 ## 限制
 

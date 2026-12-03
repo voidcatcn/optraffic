@@ -112,7 +112,9 @@ async function commandLaunch(options) {
   const config = buildConfig(options);
   const exe = findTrafficityExecutable(options.exe);
   if (await isDevToolsPortAvailable(options.port)) {
-    console.log(`已有 DevTools 端口 ${options.port}，直接附加。`);
+    throw new Error(
+      `Trafficity 已在使用 DevTools 端口 ${options.port}。launch 不会重载当前会话；如确实要重载，请先保存，再显式运行 attach --reload。`,
+    );
   } else if (isTrafficityRunning()) {
     throw new Error("Trafficity 已经在运行，但没有 DevTools 端口。请先保存并完全退出游戏，再运行 optraffic。");
   } else {
