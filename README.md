@@ -14,6 +14,7 @@
 - **低细节渲染**：调用游戏自带的 Frame Perf 控件，关闭阴影并限制 LOD；可选隐藏车辆。
 - **后台冻结**：窗口最小化/页面隐藏时冻结交通 worker，避免后台继续吃 CPU。
 - **自动降速**：性能预设下持续低帧率时自动从 2× 切到 1×。
+- **分层自适应细节（实验性，手动启用）**：低帧时可逐级限制 LOD/阴影、降低渲染分辨率；默认关闭，避免与游戏渲染状态冲突。
 - **现场调节**：运行期间可切换 `quality`、`balanced`、`performance` 预设。
 - **回滚**：`disable` 恢复 RAF/Worker；`restore` 清除低分辨率标记。游戏重启后不会保留注入代码。
 
@@ -70,12 +71,14 @@ resolutionOne=false
 ## 预设
 
 ```powershell
+node .\src\cli.js preset extreme
 node .\src\cli.js preset performance
 node .\src\cli.js preset balanced
 node .\src\cli.js preset quality
 ```
 
-- `performance`：45 FPS、交通 worker 初始步长 2、低细节渲染、自动降速、低分辨率标记。
+- `extreme`：30 FPS、步长 3、自动 1×、后台冻结；默认不碰渲染开关。
+- `performance`：45 FPS、交通 worker 初始步长 2、自动降速、后台冻结；默认不碰渲染开关。
 - `balanced`：60 FPS、自适应 worker 步长。
 - `quality`：120 FPS、关闭自适应、不额外降分辨率。
 
@@ -102,6 +105,7 @@ npm run status
 node .\src\cli.js status --json
 node .\src\cli.js config --fps 45 --stride 2
 node .\src\cli.js config --low-detail --auto-normal-speed
+node .\src\cli.js config --adaptive-detail --max-auto-detail 3
 node .\src\cli.js config --no-adaptive
 ```
 
@@ -151,6 +155,18 @@ node .\src\cli.js doctor
 如果提示游戏已在运行，说明 `launch` 为了保护当前会话而拒绝继续。请保存进度并完全退出游戏后重新运行。
 
 `launch` 即使检测到已有调试端口也不会自动重载；需要重载时必须显式执行 `attach --reload`。
+
+## 渲染安全说明
+
+`performance` 与 `extreme` 预设默认**不会**点击游戏调试面板的 LOD、阴影、分辨率或隐藏车辆开关。
+
+只有显式传入 `--low-detail`、`--hide-cars`、`--low-res` 或 `--adaptive-detail` 时才会启用这些实验性渲染开关。若出现画面异常，立即运行：
+
+```powershell
+node .\src\cli.js restore
+```
+
+然后重启游戏。
 
 ## 限制
 

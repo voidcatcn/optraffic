@@ -92,7 +92,7 @@ async function loadInjected(overrides = {}, dom = null) {
 test("installs the public API and restores native primitives", async () => {
   const { window, NativeWorker } = await loadInjected();
   try {
-    assert.equal(window.__optraffic.version, "0.2.0");
+    assert.equal(window.__optraffic.version, "0.3.1");
     assert.equal(window.optraffic, window.__optraffic);
     assert.notEqual(window.Worker, NativeWorker);
     assert.equal(window.__optraffic.status().pauseSkip, true);
@@ -241,6 +241,7 @@ test("exposes page-level performance controls", async () => {
     assert.equal(status.autoNormalSpeed, true);
     assert.equal(status.lowDetail, true);
     assert.equal(status.hideCars, true);
+    assert.equal(status.renderToggles, true);
     assert.equal(status.effectiveFpsCap, 60);
   } finally {
     window.__optraffic.disable();
@@ -264,7 +265,8 @@ test("applies and restores low-detail render toggles without touching pre-enable
   const cap = new FakeButton("Cap LOD mid");
   const shadows = new FakeButton("Hide shadows", true);
   const resolution = new FakeButton("Res 1×");
-  const buttons = [cap, shadows, resolution];
+  const hideCars = new FakeButton("Hide cars");
+  const buttons = [cap, shadows, resolution, hideCars];
   let panelOpen = true;
   const dom = {
     querySelector(selector) {
@@ -278,18 +280,20 @@ test("applies and restores low-detail render toggles without touching pre-enable
   const { window } = await loadInjected({ lowDetail: false }, dom);
   window.fps = () => { panelOpen = !panelOpen; };
   try {
-    window.__optraffic.setLowDetail(true);
+    window.__optraffic._setAutoDetailLevel(3);
     window.__optraffic._applyLowDetail();
     assert.equal(cap.active, true);
     assert.equal(shadows.active, true);
     assert.equal(resolution.active, true);
+    assert.equal(hideCars.active, true);
     assert.equal(shadows.clickCount, 0, "already-active shadows toggle is not claimed");
 
-    window.__optraffic.setLowDetail(false);
+    window.__optraffic._setAutoDetailLevel(0);
     window.__optraffic._restoreLowDetail();
     assert.equal(cap.active, false);
     assert.equal(shadows.active, true);
     assert.equal(resolution.active, false);
+    assert.equal(hideCars.active, false);
   } finally {
     window.__optraffic.disable();
   }
@@ -302,6 +306,23 @@ test("freezes car workers while the window is hidden", async () => {
     const status = window.__optraffic.status();
     assert.equal(status.hidden, true);
     assert.equal(status.effectiveWorkerMode.freeze, true);
+  } finally {
+    window.__optraffic.disable();
+  }
+});
+
+test("performance and extreme presets do not touch render toggles", async () => {
+  const { window } = await loadInjected();
+  try {
+    for (const preset of ["performance", "extreme"]) {
+      window.__optraffic.setPreset(preset);
+      const status = window.__optraffic.status();
+      assert.equal(status.renderToggles, false, preset + " renderToggles");
+      assert.equal(status.lowDetail, false, preset + " lowDetail");
+      assert.equal(status.hideCars, false, preset + " hideCars");
+      assert.equal(status.adaptiveDetail, false, preset + " adaptiveDetail");
+      assert.equal(status.resolutionOne, false, preset + " resolutionOne");
+    }
   } finally {
     window.__optraffic.disable();
   }

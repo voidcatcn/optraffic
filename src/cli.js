@@ -17,9 +17,10 @@ import {
 } from "./injector.js";
 
 const PRESETS = {
-  quality: { fpsCap: 120, adaptive: false, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, lowDetail: false, carFrameStride: 1, resolutionOne: false },
-  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, lowDetail: false, carFrameStride: 1, resolutionOne: false },
-  performance: { fpsCap: 45, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, lowDetail: true, carFrameStride: 2, resolutionOne: true },
+  quality: { fpsCap: 120, adaptive: false, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, maxCarFrameStride: 3, resolutionOne: false },
+  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, maxCarFrameStride: 3, resolutionOne: false },
+  performance: { fpsCap: 45, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 2, lowDetail: false, hideCars: false, carFrameStride: 2, maxCarFrameStride: 3, resolutionOne: false },
+  extreme: { fpsCap: 30, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 3, lowDetail: false, hideCars: false, carFrameStride: 3, maxCarFrameStride: 4, resolutionOne: false },
 };
 
 function parseArgs(argv) {
@@ -65,6 +66,9 @@ function parseArgs(argv) {
     else if (arg === "--no-background-freeze") options.backgroundFreeze = false;
     else if (arg === "--auto-normal-speed") options.autoNormalSpeed = true;
     else if (arg === "--no-auto-normal-speed") options.autoNormalSpeed = false;
+    else if (arg === "--adaptive-detail") options.adaptiveDetail = true;
+    else if (arg === "--no-adaptive-detail") options.adaptiveDetail = false;
+    else if (arg === "--max-auto-detail") options.maxAutoDetail = Number(next());
     else if (arg === "--reload") options.reload = true;
     else if (arg === "--soft") options.soft = true;
     else if (arg === "--json") options.json = true;
@@ -93,6 +97,11 @@ function buildConfig(options) {
   if (typeof options.hideCars === "boolean") config.hideCars = options.hideCars;
   if (typeof options.backgroundFreeze === "boolean") config.backgroundFreeze = options.backgroundFreeze;
   if (typeof options.autoNormalSpeed === "boolean") config.autoNormalSpeed = options.autoNormalSpeed;
+  if (typeof options.adaptiveDetail === "boolean") config.adaptiveDetail = options.adaptiveDetail;
+  if (Number.isFinite(options.maxAutoDetail)) config.maxAutoDetailLevel = options.maxAutoDetail;
+  if (options.lowDetail === true || options.hideCars === true || options.adaptiveDetail === true || options.lowRes === true) {
+    config.renderToggles = true;
+  }
   return config;
 }
 
@@ -105,6 +114,7 @@ function printStatus(status, options) {
   console.log(`optraffic ${status.version ?? "?"} | FPS ${status.fps ?? 0} | frame ${status.frameGapMs ?? 0} ms`);
   console.log(`fpsCap=${status.fpsCap} adaptive=${status.adaptive} stride=${status.carFrameStride} pauseSkip=${status.pauseSkip}`);
   console.log(`backgroundFreeze=${status.backgroundFreeze} autoNormalSpeed=${status.autoNormalSpeed} lowDetail=${status.lowDetail} hideCars=${status.hideCars}`);
+  console.log(`adaptiveDetail=${status.adaptiveDetail} autoDetailLevel=${status.autoDetailLevel} effectiveDetailLevel=${status.effectiveDetailLevel}`);
   if (status.loading) console.log("loading=true：加载期间 worker 抽帧已暂时禁用");
   if (status.effectiveWorkerMode) {
     console.log(`effectiveWorkerMode pauseSkip=${status.effectiveWorkerMode.pauseSkip} stride=${status.effectiveWorkerMode.carFrameStride}`);
@@ -207,6 +217,14 @@ async function commandConfig(options) {
   if (typeof options.hideCars === "boolean") live.hideCars = options.hideCars;
   if (typeof options.backgroundFreeze === "boolean") live.backgroundFreeze = options.backgroundFreeze;
   if (typeof options.autoNormalSpeed === "boolean") live.autoNormalSpeed = options.autoNormalSpeed;
+  if (typeof options.adaptiveDetail === "boolean") live.adaptiveDetail = options.adaptiveDetail;
+  if (Number.isFinite(options.maxAutoDetail)) live.maxAutoDetailLevel = options.maxAutoDetail;
+  if (options.lowDetail === true || options.hideCars === true || options.adaptiveDetail === true || options.lowRes === true) {
+    live.renderToggles = true;
+  }
+  if (options.lowDetail === false && options.hideCars === false && options.adaptiveDetail === false && options.lowRes === false) {
+    live.renderToggles = false;
+  }
   if (Object.keys(live).length === 0) throw new Error("No live config values supplied.");
 
   const { client } = await connect(options.port);
@@ -263,7 +281,7 @@ function printHelp() {
   node src/cli.js launch [选项]
   node src/cli.js attach [--reload] [选项]
   node src/cli.js status [--json]
-  node src/cli.js preset <quality|balanced|performance>
+  node src/cli.js preset <quality|balanced|performance|extreme>
   node src/cli.js config [--fps 60] [--stride 1] [--adaptive|--no-adaptive]
   node src/cli.js disable
   node src/cli.js restore
@@ -272,7 +290,7 @@ function printHelp() {
 选项:
   --port <n>        DevTools 端口，默认 9223
   --exe <path>      Trafficity.exe 路径
-  --preset <name>   quality / balanced / performance
+  --preset <name>   quality / balanced / performance / extreme
   --fps <n>         页面与模拟帧率上限
   --paused-fps <n>  游戏暂停时的渲染帧率上限，默认 15
   --hidden-fps <n>  窗口隐藏时的渲染帧率上限，默认 5
@@ -282,6 +300,8 @@ function printHelp() {
   --hide-cars       低细节模式下隐藏车辆（默认关闭）
   --no-background-freeze  窗口最小化时不冻结交通 worker
   --auto-normal-speed     帧率压力下自动从 2x 切到 1x
+  --adaptive-detail       低帧时逐级降低细节
+  --max-auto-detail <1-3> 自适应细节最高层级
   --verbose         输出游戏页面中的 optraffic 日志
 `);
 }

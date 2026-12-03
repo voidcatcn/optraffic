@@ -18,6 +18,9 @@
     pausedFpsCap: 15,
     hiddenFpsCap: 5,
     autoNormalSpeed: false,
+    renderToggles: false,
+    adaptiveDetail: false,
+    maxAutoDetailLevel: 2,
     lowDetail: false,
     hideCars: false,
     lowFpsThreshold: 50,
@@ -38,6 +41,9 @@
   let lastDispatchedAt = 0;
   let badWindows = 0;
   let goodWindows = 0;
+  let autoDetailLevel = 0;
+  let detailBadWindows = 0;
+  let detailGoodWindows = 0;
   let currentFps = 0;
   let currentFrameGapMs = 0;
   let disposed = false;
@@ -46,6 +52,7 @@
   let detailPanelProbeAt = 0;
   let detailPanelOpenedByUs = false;
   const detailToggledLabels = new Set();
+  const uiState = { loading: false, paused: false, hidden: Boolean(document.hidden) };
   const rafCallbacks = new Map();
   const frameTimes = [];
 
@@ -55,20 +62,23 @@
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-  const isLoading = () =>
-    Boolean(document.querySelector(".loading-save-overlay, .world-loading-overlay"));
-
-  const isGamePaused = () => {
+  const refreshUiState = () => {
+    uiState.hidden = Boolean(document.hidden);
+    uiState.loading = Boolean(document.querySelector(".loading-save-overlay, .world-loading-overlay"));
     const controls = document.querySelector(".top-right-pause-control");
-    if (!controls) return false;
-    const first = controls.querySelector("button");
-    return Boolean(first?.className.includes("selected"));
+    const first = controls?.querySelector("button") ?? null;
+    uiState.paused = Boolean(first?.className.includes("selected"));
   };
 
+  refreshUiState();
+
+  const isLoading = () => uiState.loading;
+  const isGamePaused = () => uiState.paused;
+
   const effectiveFpsCap = () => {
-    if (document.hidden) return Math.min(config.fpsCap, config.hiddenFpsCap);
-    if (isLoading()) return config.fpsCap;
-    if (isGamePaused()) return Math.min(config.fpsCap, config.pausedFpsCap);
+    if (uiState.hidden) return Math.min(config.fpsCap, config.hiddenFpsCap);
+    if (uiState.loading) return config.fpsCap;
+    if (uiState.paused) return Math.min(config.fpsCap, config.pausedFpsCap);
     return config.fpsCap;
   };
 
@@ -80,7 +90,7 @@
       : {
           pauseSkip: config.pauseSkip,
           carFrameStride: config.carFrameStride,
-          freeze: config.backgroundFreeze && document.hidden,
+          freeze: config.backgroundFreeze && uiState.hidden,
         };
   };
 
@@ -275,6 +285,7 @@
     const type = options?.type ?? "classic";
     if (!kind || type !== "classic") return new NativeWorker(url, options);
 
+    refreshUiState();
     const scriptUrl = new URL(String(url), location.href).href;
     const bootstrap = `(${workerBootstrap.toString()})(${JSON.stringify(workerConfigPayload(scriptUrl))});`;
     const blobUrl = URL.createObjectURL(new Blob([bootstrap], { type: "text/javascript" }));
@@ -316,6 +327,12 @@
     if (Number.isFinite(next.pausedFpsCap)) config.pausedFpsCap = clamp(next.pausedFpsCap, 1, 120);
     if (Number.isFinite(next.hiddenFpsCap)) config.hiddenFpsCap = clamp(next.hiddenFpsCap, 1, 30);
     if (typeof next.autoNormalSpeed === "boolean") config.autoNormalSpeed = next.autoNormalSpeed;
+    if (typeof next.adaptiveDetail === "boolean") config.adaptiveDetail = next.adaptiveDetail;
+    if (typeof next.renderToggles === "boolean") config.renderToggles = next.renderToggles;
+    if (next.lowDetail === true || next.hideCars === true || next.adaptiveDetail === true) {
+      config.renderToggles = true;
+    }
+    if (Number.isFinite(next.maxAutoDetailLevel)) config.maxAutoDetailLevel = clamp(Math.floor(next.maxAutoDetailLevel), 1, 3);
     if (typeof next.lowDetail === "boolean") config.lowDetail = next.lowDetail;
     if (typeof next.hideCars === "boolean") config.hideCars = next.hideCars;
     if (Number.isFinite(next.carFrameStride)) {
@@ -337,8 +354,10 @@
     for (const entry of workerEntries) sendWorkerConfig(entry);
   };
 
-  const status = () => ({
-    version: "0.2.0",
+  const status = () => {
+    refreshUiState();
+    return {
+    version: "0.3.1",
     fps: Number(currentFps.toFixed(1)),
     frameGapMs: Number(currentFrameGapMs.toFixed(2)),
     fpsCap: config.fpsCap,
@@ -348,25 +367,36 @@
     pauseSkip: config.pauseSkip,
     carFrameStride: config.carFrameStride,
     effectiveWorkerMode: effectiveWorkerConfig(),
-    loading: isLoading(),
-    hidden: document.hidden,
+    loading: uiState.loading,
+    hidden: uiState.hidden,
     backgroundFreeze: config.backgroundFreeze,
     autoNormalSpeed: config.autoNormalSpeed,
+    renderToggles: config.renderToggles,
+    adaptiveDetail: config.adaptiveDetail,
+    autoDetailLevel,
+    effectiveDetailLevel,
+    maxAutoDetailLevel: config.maxAutoDetailLevel,
     lowDetail: config.lowDetail,
     hideCars: config.hideCars,
     lowDetailApplied: detailToggledLabels.size > 0,
     resolutionOne: config.resolutionOne,
     workers: workerKinds(),
     tuneEvents,
-  });
+    };
+  };
 
   const setPreset = (preset) => {
+    autoDetailLevel = 0;
+    detailBadWindows = 0;
+    detailGoodWindows = 0;
     if (preset === "quality") {
-      applyConfig({ fpsCap: 120, adaptive: false, pauseSkip: true, autoNormalSpeed: false, lowDetail: false, hideCars: false, carFrameStride: 1 });
+      applyConfig({ fpsCap: 120, adaptive: false, pauseSkip: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, resolutionOne: false });
+    } else if (preset === "extreme") {
+      applyConfig({ fpsCap: 30, adaptive: true, pauseSkip: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 3, lowDetail: false, hideCars: false, carFrameStride: 3, maxCarFrameStride: 4, resolutionOne: false });
     } else if (preset === "performance") {
-      applyConfig({ fpsCap: 45, adaptive: true, pauseSkip: true, autoNormalSpeed: true, lowDetail: true, hideCars: false, carFrameStride: 2, resolutionOne: true });
+      applyConfig({ fpsCap: 45, adaptive: true, pauseSkip: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 2, lowDetail: false, hideCars: false, carFrameStride: 2, resolutionOne: false });
     } else {
-      applyConfig({ fpsCap: 60, adaptive: true, pauseSkip: true, autoNormalSpeed: false, lowDetail: false, hideCars: false, carFrameStride: 1 });
+      applyConfig({ fpsCap: 60, adaptive: true, pauseSkip: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, resolutionOne: false });
     }
     pushTuneEvent({ type: "preset", preset: preset || "balanced" });
   };
@@ -392,44 +422,62 @@
     window.fps?.();
   };
 
+  const manualDetailLevel = () => {
+    if (config.hideCars) return 3;
+    if (config.lowDetail) return 2;
+    if (config.resolutionOne) return 1;
+    return 0;
+  };
+
+  const effectiveDetailLevel = () => Math.max(manualDetailLevel(), autoDetailLevel);
+
   const lowDetailLabels = () => {
-    const labels = ["Cap LOD mid", "Hide shadows", "Res 1"];
-    if (config.hideCars) labels.push("Hide cars");
+    const level = effectiveDetailLevel();
+    if (level <= 0) return [];
+    const labels = ["Cap LOD mid", "Hide shadows"];
+    if (level >= 2) labels.push("Res 1");
+    if (level >= 3) labels.push("Hide cars");
     return labels;
   };
 
-  const restoreLowDetail = () => {
-    if (detailToggledLabels.size === 0) return true;
-    const labels = [...detailToggledLabels];
-    const buttons = labels.map(findPerfButton);
+  const syncLowDetailLabels = (labels) => {
+    const desired = new Set(labels);
+    const remove = [...detailToggledLabels].filter((label) => !desired.has(label));
+    const add = labels.filter((label) => !detailToggledLabels.has(label));
+    if (remove.length === 0 && add.length === 0) return true;
+
+    const relevant = [...remove, ...add];
+    const buttons = relevant.map(findPerfButton);
     if (buttons.some((button) => !button)) {
       ensurePerfPanel();
       return false;
     }
-    for (const button of buttons) {
-      if (button.className.includes("is-active")) button.click();
+
+    for (let index = 0; index < relevant.length; index += 1) {
+      const label = relevant[index];
+      const button = buttons[index];
+      if (remove.includes(label)) {
+        if (button.className.includes("is-active")) button.click();
+        detailToggledLabels.delete(label);
+      } else if (!button.className.includes("is-active")) {
+        button.click();
+        detailToggledLabels.add(label);
+      }
     }
-    detailToggledLabels.clear();
     closePerfPanelIfOurs();
     return true;
   };
 
+  const restoreLowDetail = () => syncLowDetailLabels([]);
+
   const applyLowDetail = () => {
     if (isLoading()) return;
     const labels = lowDetailLabels();
-    const buttons = labels.map(findPerfButton);
-    if (buttons.some((button) => !button)) {
-      ensurePerfPanel();
+    if (labels.length === 0) {
+      restoreLowDetail();
       return;
     }
-    for (let index = 0; index < labels.length; index += 1) {
-      const button = buttons[index];
-      if (!button.className.includes("is-active")) {
-        button.click();
-        detailToggledLabels.add(labels[index]);
-      }
-    }
-    closePerfPanelIfOurs();
+    syncLowDetailLabels(labels);
   };
 
   const disable = () => {
@@ -469,13 +517,19 @@
   };
 
   const adaptiveTimer = setInterval(() => {
-    if (disposed || !config.adaptive || workerEntries.length === 0) return;
+    if (disposed || workerEntries.length === 0) return;
+    refreshUiState();
+
     if (currentFps > 0 && currentFps < config.lowFpsThreshold) {
       badWindows += 1;
       goodWindows = 0;
+      detailBadWindows += 1;
+      detailGoodWindows = 0;
     } else if (currentFps > config.recoveryFpsThreshold) {
       goodWindows += 1;
       badWindows = 0;
+      detailGoodWindows += 1;
+      detailBadWindows = 0;
     }
 
     if (
@@ -485,9 +539,28 @@
       && forceNormalSpeed()
     ) {
       badWindows = 0;
-      return;
+      detailBadWindows = 0;
     }
 
+    if (config.renderToggles && config.adaptiveDetail && !uiState.loading && currentFps > 0) {
+      if (detailBadWindows >= 3 && autoDetailLevel < config.maxAutoDetailLevel) {
+        autoDetailLevel += 1;
+        detailBadWindows = 0;
+        applyLowDetail();
+        const message = `FPS ${currentFps.toFixed(1)}: adaptive detail -> ${autoDetailLevel}`;
+        log(message);
+        pushTuneEvent({ type: "detail", value: autoDetailLevel, message });
+      } else if (detailGoodWindows >= 8 && autoDetailLevel > 0) {
+        autoDetailLevel -= 1;
+        detailGoodWindows = 0;
+        applyLowDetail();
+        const message = `FPS ${currentFps.toFixed(1)}: adaptive detail -> ${autoDetailLevel}`;
+        log(message);
+        pushTuneEvent({ type: "detail", value: autoDetailLevel, message });
+      }
+    }
+
+    if (!config.adaptive) return;
     if (badWindows >= 2 && config.carFrameStride < config.maxCarFrameStride) {
       config.carFrameStride += 1;
       badWindows = 0;
@@ -507,6 +580,7 @@
 
   const syncWorkerMode = () => {
     if (disposed) return;
+    refreshUiState();
     const effective = effectiveWorkerConfig();
     const key = effective.pauseSkip + ":" + effective.carFrameStride + ":" + effective.freeze;
     if (key === lastWorkerModeKey) return;
@@ -519,22 +593,32 @@
 
   const lowDetailTimer = setInterval(() => {
     if (disposed) return;
-    if (config.lowDetail) applyLowDetail();
+    if (!config.renderToggles) {
+      restoreLowDetail();
+      return;
+    }
+    if (effectiveDetailLevel() > 0) applyLowDetail();
     else restoreLowDetail();
   }, 2000);
 
   window.__optraffic = {
-    version: "0.2.0",
+    version: "0.3.1",
     status,
     setConfig: applyConfig,
     setPreset,
     setFpsCap: (value) => applyConfig({ fpsCap: value }),
     setAdaptive: (value) => applyConfig({ adaptive: Boolean(value) }),
+    setAdaptiveDetail: (value) => applyConfig({ adaptiveDetail: Boolean(value) }),
     setCarFrameStride: (value) => applyConfig({ carFrameStride: value }),
     setLowDetail: (value) => applyConfig({ lowDetail: Boolean(value) }),
     setHideCars: (value) => applyConfig({ hideCars: Boolean(value) }),
     _applyLowDetail: applyLowDetail,
     _restoreLowDetail: restoreLowDetail,
+    _setAutoDetailLevel: (value) => {
+      autoDetailLevel = clamp(Math.floor(Number(value) || 0), 0, 3);
+      detailBadWindows = 0;
+      detailGoodWindows = 0;
+    },
     setResolutionOne: (value) => applyConfig({ resolutionOne: Boolean(value) }),
     disable,
     _native: {

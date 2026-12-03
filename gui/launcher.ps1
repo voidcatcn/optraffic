@@ -231,12 +231,12 @@ $presetBox.DropDownStyle = 'DropDownList'
 $presetBox.BackColor = $surface2
 $presetBox.ForeColor = $text
 $presetBox.FlatStyle = 'Flat'
-[void]$presetBox.Items.AddRange(@('balanced', 'performance', 'quality'))
-$presetBox.SelectedItem = 'balanced'
+[void]$presetBox.Items.AddRange(@('balanced', 'performance', 'extreme', 'quality'))
+$presetBox.SelectedIndex = 0
 $leftCard.Controls.Add($presetBox)
 
 $script:presetHint = New-Object System.Windows.Forms.Label
-$script:presetHint.Text = '日常 · 60 FPS · 自适应'
+$script:presetHint.Text = '日常模式'
 $script:presetHint.ForeColor = $muted
 $script:presetHint.Font = $fontSmall
 $script:presetHint.AutoSize = $false
@@ -289,7 +289,7 @@ $safety.Size = New-Object System.Drawing.Size(540, 62)
 $leftCard.Controls.Add($safety)
 
 $modeNote = New-Object System.Windows.Forms.Label
-$modeNote.Text = '加载期禁用抽帧；世界就绪后才启用暂停跳过与自适应。'
+$modeNote.Text = '加载期禁用抽帧；性能预设默认不碰阴影、LOD 和分辨率。'
 $modeNote.ForeColor = $muted
 $modeNote.Font = $fontSmall
 $modeNote.AutoSize = $false
@@ -337,7 +337,7 @@ $script:logBox.DetectUrls = $false
 $rightCard.Controls.Add($script:logBox)
 
 $footer = New-Object System.Windows.Forms.Label
-$footer.Text = 'optraffic 0.2.0  ·  CDP runtime injection  ·  no app.asar modification'
+$footer.Text = 'optraffic 0.3.1  ·  CDP runtime injection  ·  no app.asar modification'
 $footer.ForeColor = $muted
 $footer.Font = $fontSmall
 $footer.AutoSize = $false
@@ -372,7 +372,8 @@ function Quote-Argument([string]$value) {
 function Invoke-OptrafficCli([string[]]$cliArgs) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $nodeCommand.Source
-    $psi.Arguments = (($cliArgs | ForEach-Object { Quote-Argument ([string]$_) }) -join ' ')
+    $allArgs = @($cliPath) + $cliArgs
+    $psi.Arguments = (($allArgs | ForEach-Object { Quote-Argument ([string]$_) }) -join ' ')
     $psi.WorkingDirectory = $root
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -394,7 +395,19 @@ function Invoke-OptrafficCli([string[]]$cliArgs) {
 }
 
 function Apply-PresetDefaults([string]$preset) {
-    if ($preset -eq 'performance') {
+    if ($preset -eq 'extreme') {
+        $script:fpsBox.Value = 30
+        $script:pausedFpsBox.Value = 12
+        $script:hiddenFpsBox.Value = 5
+        $script:strideBox.Value = 3
+        $script:adaptiveBox.Checked = $true
+        $script:freezeBox.Checked = $true
+        $script:autoSpeedBox.Checked = $true
+        $script:lowDetailBox.Checked = $false
+        $script:hideCarsBox.Checked = $false
+        $script:lowResBox.Checked = $false
+        $script:presetHint.Text = '极限性能'
+    } elseif ($preset -eq 'performance') {
         $script:fpsBox.Value = 45
         $script:pausedFpsBox.Value = 15
         $script:hiddenFpsBox.Value = 5
@@ -402,10 +415,10 @@ function Apply-PresetDefaults([string]$preset) {
         $script:adaptiveBox.Checked = $true
         $script:freezeBox.Checked = $true
         $script:autoSpeedBox.Checked = $true
-        $script:lowDetailBox.Checked = $true
+        $script:lowDetailBox.Checked = $false
         $script:hideCarsBox.Checked = $false
-        $script:lowResBox.Checked = $true
-        $script:presetHint.Text = '性能优先 · 自动降速 · 低细节'
+        $script:lowResBox.Checked = $false
+        $script:presetHint.Text = '性能优先'
     } elseif ($preset -eq 'quality') {
         $script:fpsBox.Value = 120
         $script:pausedFpsBox.Value = 15
@@ -417,7 +430,7 @@ function Apply-PresetDefaults([string]$preset) {
         $script:lowDetailBox.Checked = $false
         $script:hideCarsBox.Checked = $false
         $script:lowResBox.Checked = $false
-        $script:presetHint.Text = '画质优先 · 最高 120 FPS'
+        $script:presetHint.Text = '画质优先'
     } else {
         $script:fpsBox.Value = 60
         $script:pausedFpsBox.Value = 15
@@ -429,7 +442,7 @@ function Apply-PresetDefaults([string]$preset) {
         $script:lowDetailBox.Checked = $false
         $script:hideCarsBox.Checked = $false
         $script:lowResBox.Checked = $false
-        $script:presetHint.Text = '日常 · 60 FPS · 自适应'
+        $script:presetHint.Text = '日常模式'
     }
 }
 
@@ -538,6 +551,12 @@ Append-Log '就绪。请先保存并退出 Trafficity，再点击“启动并注
 Set-Status '就绪' 'neutral'
 
 if ($SmokeTest) {
+    $smokeCli = Invoke-OptrafficCli @('doctor')
+    if ($smokeCli.ExitCode -ne 0) {
+        [Console]::Error.WriteLine($smokeCli.Error)
+        exit 1
+    }
+
     $smokeTimer = New-Object System.Windows.Forms.Timer
     $smokeTimer.Interval = 700
     $smokeTimer.Add_Tick({
