@@ -2,10 +2,14 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const INJECTION_PATH = fileURLToPath(new URL("./injected.js", import.meta.url));
+const OVERLAY_PATH = fileURLToPath(new URL("./overlay.js", import.meta.url));
 let injectionSourcePromise;
 
 function getInjectionSource() {
-  injectionSourcePromise ??= readFile(INJECTION_PATH, "utf8");
+  injectionSourcePromise ??= Promise.all([
+    readFile(INJECTION_PATH, "utf8"),
+    readFile(OVERLAY_PATH, "utf8"),
+  ]).then(([core, overlay]) => `${core}\n${overlay}`);
   return injectionSourcePromise;
 }
 

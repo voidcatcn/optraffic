@@ -46,6 +46,7 @@
   let detailGoodWindows = 0;
   let currentFps = 0;
   let currentFrameGapMs = 0;
+  let currentMspt = 0;
   let disposed = false;
   let lastWorkerCreatedAt = 0;
   let lastWorkerModeKey = "";
@@ -55,6 +56,7 @@
   const uiState = { loading: false, paused: false, hidden: Boolean(document.hidden) };
   const rafCallbacks = new Map();
   const frameTimes = [];
+  const msptSamples = [];
 
   const log = (...args) => {
     if (config.log) console.info("[optraffic]", ...args);
@@ -123,6 +125,7 @@
     if (lastDispatchedAt === 0 || timestamp - lastDispatchedAt >= interval - 0.25) {
       lastDispatchedAt = timestamp;
       recordFrame(timestamp);
+      const tickStartedAt = performance.now();
       const batch = Array.from(rafCallbacks.values());
       rafCallbacks.clear();
       for (const callback of batch) {
@@ -134,6 +137,10 @@
           }, 0);
         }
       }
+      const tickDuration = performance.now() - tickStartedAt;
+      msptSamples.push(tickDuration);
+      if (msptSamples.length > 120) msptSamples.shift();
+      currentMspt = msptSamples.reduce((sum, value) => sum + value, 0) / msptSamples.length;
     }
     if (rafCallbacks.size > 0) scheduleNativeRaf();
   };
@@ -354,15 +361,37 @@
     for (const entry of workerEntries) sendWorkerConfig(entry);
   };
 
+  const metrics = () => {
+    const memory = performance.memory;
+    const usedBytes = memory?.usedJSHeapSize ?? 0;
+    const totalBytes = memory?.totalJSHeapSize ?? 0;
+    return {
+      fps: Number(currentFps.toFixed(1)),
+      frameGapMs: Number(currentFrameGapMs.toFixed(2)),
+      mspt: Number(currentMspt.toFixed(2)),
+      memoryMB: Math.round(usedBytes / 1048576),
+      totalMemoryMB: Math.round(totalBytes / 1048576),
+      workers: workerEntries.length,
+      carFrameStride: config.carFrameStride,
+      loading: uiState.loading,
+      hidden: uiState.hidden,
+      paused: uiState.paused,
+    };
+  };
+
   const status = () => {
     refreshUiState();
     return {
-    version: "0.3.1",
+    version: "0.4.0",
     fps: Number(currentFps.toFixed(1)),
     frameGapMs: Number(currentFrameGapMs.toFixed(2)),
+    mspt: Number(currentMspt.toFixed(2)),
+    memoryMB: metrics().memoryMB,
     fpsCap: config.fpsCap,
     effectiveFpsCap: effectiveFpsCap(),
     paused: isGamePaused(),
+    pausedFpsCap: config.pausedFpsCap,
+    hiddenFpsCap: config.hiddenFpsCap,
     adaptive: config.adaptive,
     pauseSkip: config.pauseSkip,
     carFrameStride: config.carFrameStride,
@@ -396,7 +425,7 @@
     } else if (preset === "performance") {
       applyConfig({ fpsCap: 45, adaptive: true, pauseSkip: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 2, lowDetail: false, hideCars: false, carFrameStride: 2, resolutionOne: false });
     } else {
-      applyConfig({ fpsCap: 60, adaptive: true, pauseSkip: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, resolutionOne: false });
+      applyConfig({ fpsCap: 60, adaptive: true, pauseSkip: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, resolutionOne: false });
     }
     pushTuneEvent({ type: "preset", preset: preset || "balanced" });
   };
@@ -602,8 +631,9 @@
   }, 2000);
 
   window.__optraffic = {
-    version: "0.3.1",
+    version: "0.4.0",
     status,
+    metrics,
     setConfig: applyConfig,
     setPreset,
     setFpsCap: (value) => applyConfig({ fpsCap: value }),

@@ -92,7 +92,7 @@ async function loadInjected(overrides = {}, dom = null) {
 test("installs the public API and restores native primitives", async () => {
   const { window, NativeWorker } = await loadInjected();
   try {
-    assert.equal(window.__optraffic.version, "0.3.1");
+    assert.equal(window.__optraffic.version, "0.4.0");
     assert.equal(window.optraffic, window.__optraffic);
     assert.notEqual(window.Worker, NativeWorker);
     assert.equal(window.__optraffic.status().pauseSkip, true);
@@ -326,4 +326,11 @@ test("performance and extreme presets do not touch render toggles", async () => 
   } finally {
     window.__optraffic.disable();
   }
+});
+
+test("in-game overlay source is valid JavaScript", async () => {
+  const source = await readFile(new URL("../src/overlay.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new vm.Script(source));
+  assert.match(source, /optraffic:settings:v2/);
+  assert.match(source, /Ctrl\+Shift\+O/);
 });

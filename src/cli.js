@@ -18,7 +18,7 @@ import {
 
 const PRESETS = {
   quality: { fpsCap: 120, adaptive: false, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, maxCarFrameStride: 3, resolutionOne: false },
-  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, maxCarFrameStride: 3, resolutionOne: false },
+  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 1, lowDetail: false, hideCars: false, carFrameStride: 1, maxCarFrameStride: 3, resolutionOne: false },
   performance: { fpsCap: 45, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 2, lowDetail: false, hideCars: false, carFrameStride: 2, maxCarFrameStride: 3, resolutionOne: false },
   extreme: { fpsCap: 30, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, renderToggles: false, adaptiveDetail: false, maxAutoDetailLevel: 3, lowDetail: false, hideCars: false, carFrameStride: 3, maxCarFrameStride: 4, resolutionOne: false },
 };

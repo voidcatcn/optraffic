@@ -15,7 +15,9 @@
 - **后台冻结**：窗口最小化/页面隐藏时冻结交通 worker，避免后台继续吃 CPU。
 - **自动降速**：性能预设下持续低帧率时自动从 2× 切到 1×。
 - **分层自适应细节（实验性，手动启用）**：低帧时可逐级限制 LOD/阴影、降低渲染分辨率；默认关闭，避免与游戏渲染状态冲突。
-- **现场调节**：运行期间可切换 `quality`、`balanced`、`performance` 预设。
+- **现场调节**：运行期间可切换 `quality`、`balanced`、`performance`、`extreme` 预设。
+- **游戏内设置面板**：`Ctrl+Shift+O` 打开，实时显示 FPS、MSPT、帧间隔、JS 堆内存、worker 数量与步长。
+- **设置持久化**：面板参数保存到 `localStorage`，下次启动自动恢复；提供“安全恢复”。
 - **回滚**：`disable` 恢复 RAF/Worker；`restore` 清除低分辨率标记。游戏重启后不会保留注入代码。
 
 ## 环境要求
@@ -36,6 +38,22 @@ npm run gui
 ![optraffic GUI](docs/optraffic-gui.png)
 
 界面支持游戏路径浏览、预设切换、帧率/步长调整、后台冻结、低细节、自动降速、状态刷新、禁用与完整恢复。启动器不会关闭或重启正在运行的游戏。
+
+## 游戏内性能面板
+
+进入游戏后按 `Ctrl+Shift+O`，或点击左下角 `OPTRAFFIC` 小条打开。
+
+![optraffic in-game overlay](docs/optraffic-overlay.png)
+
+面板会显示：
+
+- FPS
+- MSPT：主线程每帧处理耗时
+- FRAME：平均帧间隔
+- MEM：renderer JS 堆内存
+- WORKERS / STRIDE
+
+可现场调整 FPS 上限、暂停/后台帧率、交通步长、自适应抽帧、暂停跳过、后台冻结、自动 1× 和实验性渲染选项。点击“保存并应用”后写入 `localStorage`；点击“安全恢复”会回到不碰渲染开关的安全配置。
 
 ## 命令行快速开始
 
