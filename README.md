@@ -11,6 +11,9 @@
 - **加载期保护**：存档加载和 worker 创建后的 2 秒内强制不抽帧，避免吞掉一次性初始化消息。
 - **自适应交通抽帧**：帧率低于阈值时，将 3 个交通 worker 同步降为隔帧处理；恢复后自动升回。
 - **低分辨率开关**：可启用游戏内置的 `framePerfResolutionOne`，降低 Pixi canvas 像素量。
+- **低细节渲染**：调用游戏自带的 Frame Perf 控件，关闭阴影并限制 LOD；可选隐藏车辆。
+- **后台冻结**：窗口最小化/页面隐藏时冻结交通 worker，避免后台继续吃 CPU。
+- **自动降速**：性能预设下持续低帧率时自动从 2× 切到 1×。
 - **现场调节**：运行期间可切换 `quality`、`balanced`、`performance` 预设。
 - **回滚**：`disable` 恢复 RAF/Worker；`restore` 清除低分辨率标记。游戏重启后不会保留注入代码。
 
@@ -44,6 +47,10 @@ npm start
 fpsCap=60
 adaptive=true
 pauseSkip=true
+backgroundFreeze=true
+pausedFpsCap=15
+hiddenFpsCap=5
+lowDetail=false
 carFrameStride=1
 resolutionOne=false
 ```
@@ -56,7 +63,7 @@ node .\src\cli.js preset balanced
 node .\src\cli.js preset quality
 ```
 
-- `performance`：45 FPS、交通 worker 初始步长 2、低分辨率标记。
+- `performance`：45 FPS、交通 worker 初始步长 2、低细节渲染、自动降速、低分辨率标记。
 - `balanced`：60 FPS、自适应 worker 步长。
 - `quality`：120 FPS、关闭自适应、不额外降分辨率。
 
@@ -82,6 +89,7 @@ node .\src\cli.js launch --exe "D:\Games\Trafficity\Trafficity.exe" --port 9223
 npm run status
 node .\src\cli.js status --json
 node .\src\cli.js config --fps 45 --stride 2
+node .\src\cli.js config --low-detail --auto-normal-speed
 node .\src\cli.js config --no-adaptive
 ```
 
@@ -138,4 +146,4 @@ node .\src\cli.js doctor
 - 交通抽帧会牺牲一部分模拟实时性来换取流畅度；`balanced` 默认不主动抽帧。
 - 低分辨率开关需要页面重新加载后才完全生效。
 - 游戏更新后，worker 文件名或内部消息格式可能变化；需要重新验证注入脚本。
-- 旧版本 0.1.0 在存档加载期间也可能抽帧，可能让加载层卡住；0.1.1 已修复。
+- 旧版本 0.1.x 在存档加载期间也可能抽帧，可能让加载层卡住；0.2.0 已加入加载期与 worker 冷启动保护。

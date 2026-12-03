@@ -17,9 +17,9 @@ import {
 } from "./injector.js";
 
 const PRESETS = {
-  quality: { fpsCap: 120, adaptive: false, pauseSkip: true, carFrameStride: 1, resolutionOne: false },
-  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, carFrameStride: 1, resolutionOne: false },
-  performance: { fpsCap: 45, adaptive: true, pauseSkip: true, carFrameStride: 2, resolutionOne: true },
+  quality: { fpsCap: 120, adaptive: false, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, lowDetail: false, carFrameStride: 1, resolutionOne: false },
+  balanced: { fpsCap: 60, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: false, lowDetail: false, carFrameStride: 1, resolutionOne: false },
+  performance: { fpsCap: 45, adaptive: true, pauseSkip: true, backgroundFreeze: true, autoNormalSpeed: true, lowDetail: true, carFrameStride: 2, resolutionOne: true },
 };
 
 function parseArgs(argv) {
@@ -48,6 +48,8 @@ function parseArgs(argv) {
     else if (arg === "--exe") options.exe = next();
     else if (arg === "--preset") options.preset = next();
     else if (arg === "--fps") options.fps = Number(next());
+    else if (arg === "--paused-fps") options.pausedFps = Number(next());
+    else if (arg === "--hidden-fps") options.hiddenFps = Number(next());
     else if (arg === "--stride") options.stride = Number(next());
     else if (arg === "--adaptive") options.adaptive = true;
     else if (arg === "--no-adaptive") options.adaptive = false;
@@ -55,6 +57,14 @@ function parseArgs(argv) {
     else if (arg === "--no-pause-skip") options.pauseSkip = false;
     else if (arg === "--low-res") options.lowRes = true;
     else if (arg === "--no-low-res") options.lowRes = false;
+    else if (arg === "--low-detail") options.lowDetail = true;
+    else if (arg === "--no-low-detail") options.lowDetail = false;
+    else if (arg === "--hide-cars") options.hideCars = true;
+    else if (arg === "--no-hide-cars") options.hideCars = false;
+    else if (arg === "--background-freeze") options.backgroundFreeze = true;
+    else if (arg === "--no-background-freeze") options.backgroundFreeze = false;
+    else if (arg === "--auto-normal-speed") options.autoNormalSpeed = true;
+    else if (arg === "--no-auto-normal-speed") options.autoNormalSpeed = false;
     else if (arg === "--reload") options.reload = true;
     else if (arg === "--soft") options.soft = true;
     else if (arg === "--json") options.json = true;
@@ -73,10 +83,16 @@ function parseArgs(argv) {
 function buildConfig(options) {
   const config = { ...PRESETS[options.preset], preset: options.preset, log: true };
   if (Number.isFinite(options.fps)) config.fpsCap = options.fps;
+  if (Number.isFinite(options.pausedFps)) config.pausedFpsCap = options.pausedFps;
+  if (Number.isFinite(options.hiddenFps)) config.hiddenFpsCap = options.hiddenFps;
   if (Number.isFinite(options.stride)) config.carFrameStride = options.stride;
   if (typeof options.adaptive === "boolean") config.adaptive = options.adaptive;
   if (typeof options.pauseSkip === "boolean") config.pauseSkip = options.pauseSkip;
   if (typeof options.lowRes === "boolean") config.resolutionOne = options.lowRes;
+  if (typeof options.lowDetail === "boolean") config.lowDetail = options.lowDetail;
+  if (typeof options.hideCars === "boolean") config.hideCars = options.hideCars;
+  if (typeof options.backgroundFreeze === "boolean") config.backgroundFreeze = options.backgroundFreeze;
+  if (typeof options.autoNormalSpeed === "boolean") config.autoNormalSpeed = options.autoNormalSpeed;
   return config;
 }
 
@@ -88,6 +104,7 @@ function printStatus(status, options) {
   const workers = Object.entries(status.workers ?? {}).map(([name, count]) => `${name}:${count}`).join(", ") || "none";
   console.log(`optraffic ${status.version ?? "?"} | FPS ${status.fps ?? 0} | frame ${status.frameGapMs ?? 0} ms`);
   console.log(`fpsCap=${status.fpsCap} adaptive=${status.adaptive} stride=${status.carFrameStride} pauseSkip=${status.pauseSkip}`);
+  console.log(`backgroundFreeze=${status.backgroundFreeze} autoNormalSpeed=${status.autoNormalSpeed} lowDetail=${status.lowDetail} hideCars=${status.hideCars}`);
   if (status.loading) console.log("loading=true：加载期间 worker 抽帧已暂时禁用");
   if (status.effectiveWorkerMode) {
     console.log(`effectiveWorkerMode pauseSkip=${status.effectiveWorkerMode.pauseSkip} stride=${status.effectiveWorkerMode.carFrameStride}`);
@@ -180,10 +197,16 @@ async function commandPreset(options, preset) {
 async function commandConfig(options) {
   const live = {};
   if (Number.isFinite(options.fps)) live.fpsCap = options.fps;
+  if (Number.isFinite(options.pausedFps)) live.pausedFpsCap = options.pausedFps;
+  if (Number.isFinite(options.hiddenFps)) live.hiddenFpsCap = options.hiddenFps;
   if (Number.isFinite(options.stride)) live.carFrameStride = options.stride;
   if (typeof options.adaptive === "boolean") live.adaptive = options.adaptive;
   if (typeof options.pauseSkip === "boolean") live.pauseSkip = options.pauseSkip;
   if (typeof options.lowRes === "boolean") live.resolutionOne = options.lowRes;
+  if (typeof options.lowDetail === "boolean") live.lowDetail = options.lowDetail;
+  if (typeof options.hideCars === "boolean") live.hideCars = options.hideCars;
+  if (typeof options.backgroundFreeze === "boolean") live.backgroundFreeze = options.backgroundFreeze;
+  if (typeof options.autoNormalSpeed === "boolean") live.autoNormalSpeed = options.autoNormalSpeed;
   if (Object.keys(live).length === 0) throw new Error("No live config values supplied.");
 
   const { client } = await connect(options.port);
@@ -251,8 +274,14 @@ function printHelp() {
   --exe <path>      Trafficity.exe 路径
   --preset <name>   quality / balanced / performance
   --fps <n>         页面与模拟帧率上限
+  --paused-fps <n>  游戏暂停时的渲染帧率上限，默认 15
+  --hidden-fps <n>  窗口隐藏时的渲染帧率上限，默认 5
   --stride <n>      交通 worker 帧步长，1 为不抽帧
   --low-res         启用游戏内置低分辨率渲染开关
+  --low-detail      自动关闭阴影/限制 LOD
+  --hide-cars       低细节模式下隐藏车辆（默认关闭）
+  --no-background-freeze  窗口最小化时不冻结交通 worker
+  --auto-normal-speed     帧率压力下自动从 2x 切到 1x
   --verbose         输出游戏页面中的 optraffic 日志
 `);
 }

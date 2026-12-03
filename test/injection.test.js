@@ -5,11 +5,12 @@ import vm from "node:vm";
 
 const injectionUrl = new URL("../src/injected.js", import.meta.url);
 
-async function loadInjected(overrides = {}) {
+async function loadInjected(overrides = {}, dom = null) {
   const source = await readFile(injectionUrl, "utf8");
   const blobs = new Map();
   let blobId = 0;
   let loading = false;
+  let hidden = false;
   class TestURL extends URL {
     static createObjectURL(blob) {
       const url = `blob:optraffic-test-${++blobId}`;
@@ -59,7 +60,15 @@ async function loadInjected(overrides = {}) {
       removeItem(key) { this.values.delete(key); },
     },
     console: { info() {}, warn() {}, error: console.error },
-    document: { querySelector() { return loading ? { className: "loading-save-overlay" } : null; } },
+    document: {
+      get hidden() { return hidden; },
+      addEventListener() {},
+      querySelector(selector) {
+        if (loading && selector.includes("loading-save-overlay")) return { className: "loading-save-overlay" };
+        return dom?.querySelector?.(selector) ?? null;
+      },
+      querySelectorAll(selector) { return dom?.querySelectorAll?.(selector) ?? []; },
+    },
     URL: TestURL,
     Blob,
     setTimeout,
@@ -71,13 +80,19 @@ async function loadInjected(overrides = {}) {
     TypeError,
   });
   vm.runInContext(source, context);
-  return { window, NativeWorker, blobs, setLoading(value) { loading = value; } };
+  return {
+    window,
+    NativeWorker,
+    blobs,
+    setLoading(value) { loading = value; },
+    setHidden(value) { hidden = value; },
+  };
 }
 
 test("installs the public API and restores native primitives", async () => {
   const { window, NativeWorker } = await loadInjected();
   try {
-    assert.equal(window.__optraffic.version, "0.1.1");
+    assert.equal(window.__optraffic.version, "0.2.0");
     assert.equal(window.optraffic, window.__optraffic);
     assert.notEqual(window.Worker, NativeWorker);
     assert.equal(window.__optraffic.status().pauseSkip, true);
@@ -171,6 +186,17 @@ test("worker wrapper reads SharedArrayBuffer pause and frame counters", async ()
     frameView[0] = 2;
     dispatch("frame");
     assert.equal(handlerCalls, 1, "even frame reaches the game handler");
+
+    handlerCalls = 0;
+    const postedBeforeFreeze = posted.length;
+    dispatch({
+      __optraffic: true,
+      type: "config",
+      config: { pauseSkip: false, freeze: true, carFrameStride: 1 },
+    });
+    dispatch("frame");
+    assert.equal(handlerCalls, 0, "background freeze skips the worker tick");
+    assert.equal(posted.length, postedBeforeFreeze + 1);
   } finally {
     window.__optraffic.disable();
   }
@@ -194,6 +220,88 @@ test("keeps worker frame skipping disabled while the game is loading", async () 
     assert.equal(car.messages.at(-1).config.pauseSkip, true);
     assert.equal(car.messages.at(-1).config.carFrameStride, 3);
     assert.equal(window.__optraffic.status().loading, false);
+  } finally {
+    window.__optraffic.disable();
+  }
+});
+
+test("exposes page-level performance controls", async () => {
+  const { window } = await loadInjected();
+  try {
+    window.__optraffic.setConfig({
+      backgroundFreeze: false,
+      autoNormalSpeed: true,
+      pausedFpsCap: 10,
+      hiddenFpsCap: 2,
+    });
+    window.__optraffic.setLowDetail(true);
+    window.__optraffic.setHideCars(true);
+    const status = window.__optraffic.status();
+    assert.equal(status.backgroundFreeze, false);
+    assert.equal(status.autoNormalSpeed, true);
+    assert.equal(status.lowDetail, true);
+    assert.equal(status.hideCars, true);
+    assert.equal(status.effectiveFpsCap, 60);
+  } finally {
+    window.__optraffic.disable();
+  }
+});
+
+test("applies and restores low-detail render toggles without touching pre-enabled toggles", async () => {
+  class FakeButton {
+    constructor(text, active = false) {
+      this.innerText = text;
+      this.active = active;
+      this.clickCount = 0;
+      this.className = "frame-perf-chart-button" + (active ? " is-active" : "");
+    }
+    click() {
+      this.active = !this.active;
+      this.clickCount += 1;
+      this.className = "frame-perf-chart-button" + (this.active ? " is-active" : "");
+    }
+  }
+  const cap = new FakeButton("Cap LOD mid");
+  const shadows = new FakeButton("Hide shadows", true);
+  const resolution = new FakeButton("Res 1×");
+  const buttons = [cap, shadows, resolution];
+  let panelOpen = true;
+  const dom = {
+    querySelector(selector) {
+      if (selector === ".frame-perf-chart") return panelOpen ? {} : null;
+      return null;
+    },
+    querySelectorAll(selector) {
+      return selector === "button.frame-perf-chart-button" ? buttons : [];
+    },
+  };
+  const { window } = await loadInjected({ lowDetail: false }, dom);
+  window.fps = () => { panelOpen = !panelOpen; };
+  try {
+    window.__optraffic.setLowDetail(true);
+    window.__optraffic._applyLowDetail();
+    assert.equal(cap.active, true);
+    assert.equal(shadows.active, true);
+    assert.equal(resolution.active, true);
+    assert.equal(shadows.clickCount, 0, "already-active shadows toggle is not claimed");
+
+    window.__optraffic.setLowDetail(false);
+    window.__optraffic._restoreLowDetail();
+    assert.equal(cap.active, false);
+    assert.equal(shadows.active, true);
+    assert.equal(resolution.active, false);
+  } finally {
+    window.__optraffic.disable();
+  }
+});
+
+test("freezes car workers while the window is hidden", async () => {
+  const { window, setHidden } = await loadInjected({ backgroundFreeze: true, workerStartupGuardMs: 0 });
+  try {
+    setHidden(true);
+    const status = window.__optraffic.status();
+    assert.equal(status.hidden, true);
+    assert.equal(status.effectiveWorkerMode.freeze, true);
   } finally {
     window.__optraffic.disable();
   }
